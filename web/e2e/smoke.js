@@ -250,6 +250,61 @@ async function main() {
         await page.waitForSelector('#scattergl .open-echarts-mount canvas');
         check('GL chart: a second GL chart reuses the loaded chunk', glRequests().length === 1);
 
+        // --- polygons3D on geo3D (bug in echarts-gl 2.1.0: every polygon collapsed onto one line) ---
+        // A 10 x 10 floor seen from straight above, a red block in its back-left corner and a blue one
+        // front-right. Drawn in place, each block covers a solid patch in its own quarter of the floor.
+        await page.evaluate(() => {
+            const ring = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+            window.harness.render('poly3d', 'open.echarts.Polygons3DChart', {
+                maps: { 'smoke-floor': { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { name: 'Floor' }, geometry: { type: 'Polygon', coordinates: [ring(0, 0, 10, 10)] } }] } },
+                option: {
+                    geo3D: {
+                        map: 'smoke-floor', boxWidth: 100, boxDepth: 100, regionHeight: 0.5, shading: 'color', environment: 'none',
+                        itemStyle: { color: '#ffffff', borderWidth: 0 }, viewControl: { alpha: 90, beta: 0, distance: 160, autoRotate: false },
+                    },
+                    series: [{
+                        type: 'polygons3D', coordinateSystem: 'geo3D', shading: 'color',
+                        data: [
+                            { coords: [ring(1, 6, 4, 9)], height: 2, itemStyle: { color: '#ff0000' } },
+                            { coords: [ring(6, 1, 9, 4)], height: 2, itemStyle: { color: '#0000ff' } },
+                        ],
+                    }],
+                },
+            });
+        });
+        await page.waitForSelector('#poly3d .open-echarts-mount canvas');
+        await page.waitForTimeout(1500);
+        const blocks = await page.evaluate(async base64 => {
+            const img = new Image();
+            img.src = `data:image/png;base64,${base64}`;
+            await img.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0);
+            const { data, width, height } = ctx.getImageData(0, 0, img.width, img.height);
+            const stats = () => ({ count: 0, sx: 0, sy: 0 });
+            const red = stats(), blue = stats();
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const i = (y * width + x) * 4;
+                    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+                    const s = r > 200 && g < 60 && b < 60 ? red : b > 200 && r < 60 && g < 60 ? blue : null;
+                    if (s) { s.count++; s.sx += x; s.sy += y; }
+                }
+            }
+            const centre = s => (s.count ? [s.sx / s.count / width, s.sy / s.count / height] : null);
+            return { red: red.count, blue: blue.count, redAt: centre(red), blueAt: centre(blue), area: width * height };
+        }, (await page.locator('#poly3d').screenshot()).toString('base64'));
+        const solid = n => n > blocks.area * 0.01;
+        check('polygons3D on geo3D: each block is drawn as a solid patch, not collapsed onto a line',
+            solid(blocks.red) && solid(blocks.blue), `red ${blocks.red} px, blue ${blocks.blue} px of ${blocks.area}`);
+        check('polygons3D on geo3D: the blocks sit where their coordinates put them (back-left, front-right)',
+            Boolean(blocks.redAt && blocks.blueAt && blocks.redAt[0] < 0.5 && blocks.redAt[1] < 0.5 && blocks.blueAt[0] > 0.5 && blocks.blueAt[1] > 0.5),
+            `red at ${JSON.stringify(blocks.redAt)}, blue at ${JSON.stringify(blocks.blueAt)}`);
+        await page.evaluate(() => window.harness.remove('poly3d'));
+
         // --- industrial chart ----------------------------------------------
         await page.evaluate(() => window.harness.render('oee', 'open.industrial.OEE'));
         await page.waitForSelector('#oee .open-echarts-mount canvas');

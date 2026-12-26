@@ -88,6 +88,10 @@ Nothing has been released yet; this section describes the first release as it wi
 - Platform libraries are `compileOnly`, so no Ignition classes are bundled into the `.modl`.
 
 ### Fixed
+- Polygons 3D on a `geo3D` coordinate system drew every polygon collapsed onto one line along the
+  front edge of the map, because echarts-gl 2.1.0 applies the geo3D transform to its points twice.
+  The module patches echarts-gl when it loads it, so polygons appear where their coordinates put
+  them; other coordinate systems are unchanged.
 - Industrial and scheduling components bind to their own property schemas, so their domain props
   (`tasks`, `phases`, `values`, `events`, `utilization`, ...) can be set and bound in the Designer.
 - Gantt `showProgress` / `progress`, Downtime Tracker `showSummary` and the State Timeline event

@@ -155,29 +155,15 @@ fromDefault('map3D', 'Map3DChart', () => ({
     }],
 }), { example: 'floor plan GeoJSON, height = energy', maps: floor.maps() });
 
-// Polygons3DChart: the plan as a flat geo3D floor, the equipment on it as extruded polygons.
-//
-// Work-around for echarts-gl 2.1.0: on a geo3D coordinate system, polygons3D converts each point
-// with geo3D.dataToPoint(), which already returns a transformed 3D point [x, altitude, z], and then
-// reads it as [x, z] and applies the geo3D transform a second time. Unpatched, every polygon lands
-// on one line along the front edge of the plan. The points below are written so that the second
-// pass puts them where they belong: x is the inverse of the geo3D transform, and the "altitude"
-// (third coordinate) carries the transformed y. That needs an altitude axis that maps altitude
-// 1:1 to box units: an invisible scatter3D with altitudes 0 and boxHeight - regionHeight provides it.
+// Polygons3DChart: the plan as a flat geo3D floor, the equipment on it as extruded polygons, given in
+// the floor plan's own units. (echarts-gl 2.1.0 placed polygons3D on geo3D wrongly; the module
+// patches that when it loads echarts-gl, see web/src/core/glPatches.ts.)
 const KIND_COLOUR = {
     'Syrup room': C.cyan, 'Filling hall': C.accent, Packaging: C.violet, Warehouse: mix(C.accent, C.card, 0.35),
     Utilities: C.pink, 'QA lab': mix(C.cyan, WHITE, 0.5),
 };
 (() => {
     const BOX = { width: 118, depth: 61, height: 14, region: 0.4 };
-    const xs = [], ys = [];
-    for (const ring of Object.values(floor.ZONES)) for (const [x, y] of ring) { xs.push(x); ys.push(y); }
-    const rect = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
-    const sx = BOX.width / rect.w, tx = -BOX.width / 2 - rect.x * sx;
-    // geo3D.dataToPoint([a, b, alt]) = [sx * a + tx, alt + region, sz * b + tz]; the builder reads its
-    // first two values as (x, z) and transforms them again: x' = sx * (sx * a + tx) + tx and
-    // z' = sz * (alt + region) + tz. For x' = sx * x + tx and z' = sz * y + tz:
-    const fixed = ([x, y]) => [r2((x - tx) / sx), y, r2(y - BOX.region)];
     fromDefault('polygons3D', 'Polygons3DChart', () => ({
         tooltip: { formatter: '{b}' },
         geo3D: {
@@ -195,14 +181,9 @@ const KIND_COLOUR = {
                 type: 'polygons3D', coordinateSystem: 'geo3D', shading: 'lambert',
                 emphasis: { itemStyle: { color: C.text }, label: label3D(11) },
                 data: floor.EQUIPMENT.map(([name, zone, box, height]) => ({
-                    name, coords: [floor.rect(box).map(fixed)], height: r1(height * 0.55),
+                    name, coords: [floor.rect(box)], height: r1(height * 0.55),
                     itemStyle: { color: KIND_COLOUR[zone] || C.accent },
                 })),
-            },
-            {
-                // invisible: only here to create the 1:1 altitude axis the work-around needs
-                type: 'scatter3D', coordinateSystem: 'geo3D', silent: true, symbolSize: 0, itemStyle: { opacity: 0 },
-                data: [[rect.x, rect.y, 0], [rect.x, rect.y, BOX.height - BOX.region]],
             },
         ],
     }), { example: 'equipment on a geo3D floor plan', maps: floor.maps() });
